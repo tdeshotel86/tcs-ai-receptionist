@@ -1,6 +1,7 @@
 import streamlit as st
 import logging
 import smtplib
+import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from email.mime.base import MIMEBase
@@ -56,7 +57,7 @@ def send_email(to, subject, body, reply_to=None, ics=None):
             encoders.encode_base64(part)
             part.add_header("Content-Disposition", "attachment", filename="appointment.ics")
             msg.attach(part)
-        with smtplib.SMTP("smtp.gmail.com", 587) as server:
+        with smtplib.SMTP("smtp.gmail.com", 587, timeout=20) as server:
             server.starttls()
             server.login(email_sender, email_password)
             server.send_message(msg)
@@ -310,7 +311,9 @@ def generate(client, contents):
     )
     for model_name in MODELS:
         try:
+            t0 = time.monotonic()
             response = client.models.generate_content(model=model_name, contents=contents, config=config)
+            log.info("Gemini %s answered in %.1fs", model_name, time.monotonic() - t0)
             if response:
                 return response
         except APIError as e:
@@ -335,7 +338,7 @@ if prompt := st.chat_input("Tell Nico which service you need assistance with..."
     with st.chat_message("user"):
         st.markdown(prompt)
 
-    client = genai.Client(api_key=api_key)
+    client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=30_000))
     contents = [
         types.Content(role="user" if m["role"] == "user" else "model",
                       parts=[types.Part.from_text(text=m["content"])])
