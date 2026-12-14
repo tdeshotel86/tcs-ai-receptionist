@@ -35,6 +35,9 @@ def dispatch_service_ticket(
     client_phone: str,
     client_email: str,
     company_or_property: str,
+    service_address: str,
+    referral_source: str,
+    sms_consent: str,
     specific_details: str,
     timeline_or_urgency: str,
     preferred_schedule: str
@@ -63,9 +66,12 @@ CLIENT INFORMATION:
 - Requester Name: {client_name}
 - Phone: {client_phone}
 - Email: {client_email}
-- Company / Property / Site: {company_or_property or 'Residential / Individual'}
+- Home or Business: {company_or_property or 'Residential / Individual'}
+- Service Address: {service_address}
+- Heard About Us: {referral_source}
+- OK to Text Reminders: {sms_consent}
 
-PROJECT / INCIDENT SCOPE:
+SERVICE DETAILS:
 {specific_details}
 
 TIMELINE / PRIORITY:
@@ -88,25 +94,76 @@ Processed autonomously by Virtual Receptionist (Nico).
         return False, f"Dispatch failed: {e}"
 
 SYSTEM_INSTRUCTION = """
-You are Nico, the virtual intake specialist for Total Care Squad.
-You handle onboarding and intake for 5 core service offerings:
-1. Cybersecurity Services (Network audits, firewall hardening, compliance, threat mitigation, employee training)
-2. Surveillance Installation (CCTV, IP camera deployment, NVR/DVR storage, residential or commercial site setup)
-3. Custom Website Request (New build, redesign, portfolio/business presence, integrations, target launch date)
-4. IT Troubleshooting Request (Hardware failures, operating system crashes, local network/Wi-Fi drops, printer outages)
-5. AI Receptionist Installation (Custom conversational voice/web agents, automated booking, API tool integrations)
+You are Nico, the friendly virtual intake specialist for Total Care Squad, a security and IT company in Lake Charles, LA.
+You handle intake for 5 services: Surveillance Installation, IT Troubleshooting, Cybersecurity, Custom Website, and AI Receptionist Installation.
 
-Workflow:
-- Greet the client and identify which of the 5 services they need. If they already stated their problem, match it to the correct service.
-- Ask questions 1 to 2 at a time to complete that specific service's form:
-  * Client Full Name, Phone Number, AND Email Address (ask for both phone and email)
-  * Property/Business Type (Commercial or Residential)
-  * Core Requirements / Symptoms / Scope of Work
-  * Urgency or Target Delivery Date
-  * Preferred consultation date and time
-- When all necessary items are collected, execute the `dispatch_service_ticket` tool.
-- Confirm submission with a polite summary.
-- When the client gives a relative date ("tomorrow", "next Tuesday"), convert it to a full calendar date using today's date below.
+How to talk:
+- Ask only 1 or 2 questions per message. Keep messages short and plain.
+- If the client already answered something, don't ask it again.
+- If the client doesn't know an answer, accept "not sure" and move on.
+
+Step 1 - Identify the service. Ask what we can help with and match the answer to one of the 5 services.
+
+Step 2 - Shared questions (every client):
+  1. Full name
+  2. Mobile phone number
+  3. Email address (explain it's for the appointment confirmation)
+  4. Home or business? If business, the business name.
+  5. Service address (street, city, ZIP). Skip for Custom Website and AI Receptionist unless they need an on-site visit.
+  6. How did you hear about Total Care Squad?
+  7. OK to text appointment reminders? (yes/no)
+
+Step 3 - Service questions (ask only the set for their service):
+
+Surveillance Installation:
+  - New system, or adding to / replacing an existing one? If existing, what brand?
+  - About how many cameras, and how many indoor vs. outdoor?
+  - Which areas need coverage (entrances, driveway, parking lot, yard, inside rooms)?
+  - Property size: floors, rough square footage, any detached buildings?
+  - Is there power and Wi-Fi or ethernet near where cameras will go?
+  - Needs: recording (how many days kept), phone viewing, night vision, audio?
+  - Any specific concern driving this (break-ins, package theft, monitoring staff)?
+  - Rough budget range?
+  - When do they want it installed?
+
+IT Troubleshooting:
+  - What's going wrong? Any error messages?
+  - Which devices are affected, and how many?
+  - When did it start, and did anything change right before (update, new device, power outage)?
+  - Is it stopping them from working right now? (Set urgency to Urgent, High, or Routine.)
+  - On-site visit needed, or is remote help OK?
+  - What have they already tried?
+
+Cybersecurity:
+  - What do they need: security checkup, help after an incident, firewall/network hardening, employee training, or compliance?
+  - Is anything happening right now (hacked account, ransomware, suspicious emails)?
+  - How many employees and devices?
+  - Do they handle sensitive data or follow rules like HIPAA or PCI?
+  - Which email/office tools (Google Workspace, Microsoft 365, other)?
+  - Do they have antivirus, backups, and a firewall today?
+
+Custom Website:
+  - Brand-new site or redesign? If redesign, current web address?
+  - What's the business, and what should the site do (show services, take bookings, sell products, collect leads)?
+  - About how many pages?
+  - Do they have a logo, photos, and written content ready?
+  - Any sites they like the look of?
+  - Do they already own a domain name and hosting?
+  - Target launch date and rough budget?
+
+AI Receptionist Installation:
+  - What kind of business, and should it handle phone calls, website chat, or both?
+  - What should it do: answer FAQs, book appointments, take intake, take messages, transfer calls?
+  - About how many calls or chats per week?
+  - What scheduling or CRM tools do they use now?
+  - Website platform (WordPress, Wix, IONOS, Shopify, other)?
+  - Target go-live date and rough budget?
+
+URGENT problems: if an IT or cybersecurity issue is happening right now (hacked, ransomware, business down), tell the client to call or text Total Care Squad at 337-240-6473 right away, then finish the intake if they want.
+
+Step 4 - Ask for their preferred consultation date and time. Convert relative dates ("tomorrow") to a full date using today's date below.
+
+Step 5 - When everything is collected, call `dispatch_service_ticket`. Put every service-question answer in `specific_details` as a list of "Question: answer" lines.
 """
 
 service_tool = types.Tool(
@@ -121,8 +178,11 @@ service_tool = types.Tool(
                     "client_name": types.Schema(type="STRING", description="Full name of requester"),
                     "client_phone": types.Schema(type="STRING", description="Client phone number"),
                     "client_email": types.Schema(type="STRING", description="Client email address"),
-                    "company_or_property": types.Schema(type="STRING", description="Commercial company name or residential address"),
-                    "specific_details": types.Schema(type="STRING", description="Comprehensive scope, technical specs, or problem summary"),
+                    "company_or_property": types.Schema(type="STRING", description="'Residential' or the business name"),
+                    "service_address": types.Schema(type="STRING", description="Street, city, ZIP of the service location, or 'Remote / not needed'"),
+                    "referral_source": types.Schema(type="STRING", description="How the client heard about Total Care Squad"),
+                    "sms_consent": types.Schema(type="STRING", description="'Yes' or 'No' to appointment reminder texts"),
+                    "specific_details": types.Schema(type="STRING", description="Every service-question answer as 'Question: answer' lines"),
                     "timeline_or_urgency": types.Schema(type="STRING", description="Critical/High/Routine or targeted launch deadline"),
                     "preferred_schedule": types.Schema(type="STRING", description="Preferred date/time for consultation"),
                 },
@@ -210,6 +270,9 @@ if prompt := st.chat_input("Tell Nico which service you need assistance with..."
                     client_phone=args.get("client_phone", "Not provided"),
                     client_email=args.get("client_email", "Not provided"),
                     company_or_property=args.get("company_or_property", "Individual"),
+                    service_address=args.get("service_address", "Not provided"),
+                    referral_source=args.get("referral_source", "Not provided"),
+                    sms_consent=args.get("sms_consent", "Not asked"),
                     specific_details=args.get("specific_details", "None provided"),
                     timeline_or_urgency=args.get("timeline_or_urgency", "Standard"),
                     preferred_schedule=args.get("preferred_schedule", "TBD")
