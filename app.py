@@ -293,14 +293,18 @@ service_tool = types.Tool(
     function_declarations=[dispatch_decl, availability_decl] if BOOKING_ENABLED else [dispatch_decl]
 )
 
-# Current Gemini Flash models (2.0 models were shut down June 2026).
+# Fast Flash-Lite models first: in live testing (Dec 2026) the larger Flash
+# models often failed or were slow on the free tier. 2.0 models were shut down June 2026.
 # Override with a comma-separated GEMINI_MODELS secret if needed.
 models_secret = st.secrets.get("GEMINI_MODELS")
 MODELS = (
     [m.strip() for m in models_secret.split(",") if m.strip()]
     if models_secret
-    else ["gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash"]
+    else ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.6-flash", "gemini-3.8-flash", "gemini-2.5-flash"]
 )
+
+
+_last_good = {"model": None}
 
 
 def generate(client, contents):
@@ -309,18 +313,20 @@ def generate(client, contents):
         tools=[service_tool],
         temperature=0.6,
     )
-    for model_name in MODELS:
+    # Try the model that worked last time first, then the rest in order.
+    order = sorted(MODELS, key=lambda m: m != _last_good["model"])
+    for model_name in order:
         try:
             t0 = time.monotonic()
             response = client.models.generate_content(model=model_name, contents=contents, config=config)
             log.info("Gemini %s answered in %.1fs", model_name, time.monotonic() - t0)
             if response:
+                _last_good["model"] = model_name
                 return response
         except APIError as e:
             err_str = str(e)
             log.warning("Gemini model %s failed: %s", model_name, err_str)
-            if not any(code in err_str for code in ["429", "503", "404", "RESOURCE_EXHAUSTED", "UNAVAILABLE"]):
-                return None
+            # Any model error (quota, overload, retired, permission): try the next model.
         except Exception:
             log.exception("Unexpected error calling Gemini model %s", model_name)
     return None
