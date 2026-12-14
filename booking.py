@@ -55,13 +55,16 @@ def appointment_for(service_track: str):
 
 
 def _service(service_account_info: dict):
+    import httplib2
     from google.oauth2 import service_account
+    from google_auth_httplib2 import AuthorizedHttp
     from googleapiclient.discovery import build
 
     creds = service_account.Credentials.from_service_account_info(
         service_account_info, scopes=["https://www.googleapis.com/auth/calendar"]
     )
-    return build("calendar", "v3", credentials=creds, cache_discovery=False)
+    http = AuthorizedHttp(creds, http=httplib2.Http(timeout=20))
+    return build("calendar", "v3", http=http, cache_discovery=False)
 
 
 def _busy_periods(svc, calendar_id: str, start: datetime, end: datetime):
